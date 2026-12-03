@@ -27,55 +27,71 @@ public class MatrixSorter {
         comm.barrier();
         double startedAt = MPI.wtime();
 
-        int[] columnCounts = new int[size];
-        int[] columnOffsets = new int[size];
-        int[] elementCounts = new int[size];
-        int[] elementOffsets = new int[size];
+        int[] counts = new int[size];
+        int[] offsets = new int[size];
         int offset = 0;
+        
         for (int i = 0; i < size; i++) {
-            columnCounts[i] = cols / size + (i < cols % size ? 1 : 0);
-            columnOffsets[i] = offset;
-            elementCounts[i] = columnCounts[i] * rows;
-            elementOffsets[i] = offset * rows;
-            offset += columnCounts[i];
+            counts[i] = cols / size + (i < cols % size ? 1 : 0);
+            offsets[i] = offset;
+            offset += counts[i];
         }
 
-        int localCols = columnCounts[rank];
-        int[] localMatrix = new int[elementCounts[rank]];
-        LOGGER.info("MPI Scatterv: получение блока из {} столбцов", localCols);
-        comm.scatterv(master ? matrix : new int[0], elementCounts, elementOffsets, MPI.INT,
-                localMatrix, localMatrix.length, MPI.INT, 0);
+        // Минимумы индексируются по исходным номерам столбцов.
+        int[] minima;
+        if (master) {
+            LOGGER.info("Вычисление минимумов для {} столбцов", cols);
+            minima = MatrixUtils.columnMinima(matrix, rows);
+        } else {
+            minima = new int[cols];
+        }
 
-        LOGGER.info("Вычисление минимумов для {} локальных столбцов", localCols);
-        int[] localMinima = MatrixUtils.columnMinima(localMatrix, rows);
-        int[] minima = new int[cols];
-        LOGGER.info("MPI Allgatherv: обмен минимумами столбцов между рангами");
-        comm.allGatherv(localMinima, localCols, MPI.INT,
-                minima, columnCounts, columnOffsets, MPI.INT);
+        LOGGER.info("MPI Bcast: рассылка минимумов столбцов");
+        comm.bcast(minima, cols, MPI.INT, 0);
 
-        LOGGER.info("Вычисление позиций для {} локальных столбцов", localCols);
-        int[] localPositions = new int[localCols];
-        for (int i = 0; i < localCols; i++) {
-            int originalColumn = columnOffsets[rank] + i;
-            int minimum = localMinima[i];
-            // При равных минимумах раньше идёт столбец с меньшим исходным индексом.
-            for (int other = 0; other < cols; other++) {
-                if (minima[other] < minimum || (minima[other] == minimum && other < originalColumn)) {
-                    localPositions[i]++;
+        int[] order = new int[cols];
+        for (int col = 0; col < cols; col++) {
+            order[col] = col;
+        }
+
+        int[] localOrder = new int[counts[rank]];
+        LOGGER.info("Odd-even: {} фаз, {} локальных позиций, обмен через MPI Allgatherv",
+                cols, localOrder.length);
+
+        for (int phase = 0; phase < cols; phase++) {
+            int parity = phase % 2;
+
+            for (int i = 0; i < localOrder.length; i++) {
+                int position = offsets[rank] + i;
+                int current = order[position];
+                boolean left = position % 2 == parity;
+                int partner = left ? position + 1 : position - 1;
+
+                localOrder[i] = current;
+                if (partner < 0 || partner >= cols) {
+                    continue;
+                }
+
+                int other = order[partner];
+                boolean swap = left
+                        ? minima[current] > minima[other]
+                        : minima[current] < minima[other];
+
+                if (swap) {
+                    localOrder[i] = other;
                 }
             }
+
+            // Все ранги получают новый порядок перед следующей фазой.
+            comm.allGatherv(localOrder, localOrder.length, MPI.INT, order, counts, offsets, MPI.INT);
         }
 
-        int[] positions = new int[master ? cols : 0];
-        LOGGER.info("MPI Gatherv: передача вычисленных позиций на ранг 0");
-        comm.gatherv(localPositions, localCols, MPI.INT,
-                positions, columnCounts, columnOffsets, MPI.INT, 0);
-
         if (master) {
-            LOGGER.info("Перестановка {} столбцов по вычисленным позициям", cols);
+            LOGGER.info("Перестановка {} столбцов по вычисленному порядку", cols);
             int[] sorted = new int[matrix.length];
-            for (int col = 0; col < cols; col++) {
-                System.arraycopy(matrix, col * rows, sorted, positions[col] * rows, rows);
+            for (int position = 0; position < cols; position++) {
+                System.arraycopy(matrix, order[position] * rows,
+                        sorted, position * rows, rows);
             }
             System.arraycopy(sorted, 0, matrix, 0, matrix.length);
         }
@@ -87,8 +103,7 @@ public class MatrixSorter {
         LOGGER.info("Время упорядочивания на ранге {}: {} мс",
                 rank, String.format("%.3f", elapsed[0] * 1000));
         if (master) {
-            LOGGER.info("Общее время упорядочивания (максимум по {} рангам): {} мс",
-                    size, String.format("%.3f", maxElapsed[0] * 1000));
+            LOGGER.info("Общее время упорядочивания (максимум по {} рангам): {} мс", size, String.format("%.3f", maxElapsed[0] * 1000));
         }
     }
 }
