@@ -7,6 +7,7 @@ import mpi.MPIException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+
 @Singleton
 public class MatrixSorter {
     private static final Logger LOGGER = LoggerFactory.getLogger(MatrixSorter.class);
@@ -22,6 +23,9 @@ public class MatrixSorter {
         int rank = context.getRank();
         int size = context.getSize();
         boolean master = context.isMaster();
+
+        comm.barrier();
+        double startedAt = MPI.wtime();
 
         int[] columnCounts = new int[size];
         int[] columnOffsets = new int[size];
@@ -74,6 +78,17 @@ public class MatrixSorter {
                 System.arraycopy(matrix, col * rows, sorted, positions[col] * rows, rows);
             }
             System.arraycopy(sorted, 0, matrix, 0, matrix.length);
+        }
+
+        double[] elapsed = {MPI.wtime() - startedAt};
+        double[] maxElapsed = new double[1];
+        comm.reduce(elapsed, maxElapsed, 1, MPI.DOUBLE, MPI.MAX, 0);
+
+        LOGGER.info("Время упорядочивания на ранге {}: {} мс",
+                rank, String.format("%.3f", elapsed[0] * 1000));
+        if (master) {
+            LOGGER.info("Общее время упорядочивания (максимум по {} рангам): {} мс",
+                    size, String.format("%.3f", maxElapsed[0] * 1000));
         }
     }
 }
