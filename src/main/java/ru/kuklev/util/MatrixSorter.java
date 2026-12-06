@@ -37,7 +37,6 @@ public class MatrixSorter {
             offset += counts[i];
         }
 
-        // Минимумы индексируются по исходным номерам столбцов.
         int[] minima;
         if (master) {
             LOGGER.info("Вычисление минимумов для {} столбцов", cols);
@@ -81,8 +80,7 @@ public class MatrixSorter {
                     localOrder[i] = other;
                 }
             }
-
-            // Все ранги получают новый порядок перед следующей фазой.
+            
             comm.allGatherv(localOrder, localOrder.length, MPI.INT, order, counts, offsets, MPI.INT);
         }
 
