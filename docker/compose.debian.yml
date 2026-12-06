@@ -1,0 +1,28 @@
+name: matrix-debian
+
+services:
+  discovery:
+    image: matrix-discovery:local
+    build:
+      context: ..
+      dockerfile: docker/discovery.Dockerfile
+    ports:
+      - "${DISCOVERY_PORT:-8761}:8761"
+    environment:
+      JAVA_TOOL_OPTIONS: "${DISCOVERY_JAVA_TOOL_OPTIONS:--Xms32m -Xmx192m}"
+
+  coordinator:
+    image: matrix-coordinator:local
+    build:
+      context: ..
+      dockerfile: docker/coordinator.Dockerfile
+    depends_on:
+      - discovery
+    ports:
+      - "${COORDINATOR_PORT:-8080}:8080"
+    environment:
+      EUREKA_URL: "${EUREKA_URL:-http://discovery:8761/eureka/}"
+      EUREKA_FETCH_INTERVAL_SECONDS: "${EUREKA_FETCH_INTERVAL_SECONDS:-5}"
+      WORKER_CONNECT_TIMEOUT: "${WORKER_CONNECT_TIMEOUT:-3s}"
+      WORKER_READ_TIMEOUT: "${WORKER_READ_TIMEOUT:-30s}"
+      JAVA_TOOL_OPTIONS: "${COORDINATOR_JAVA_TOOL_OPTIONS:--Xms32m -Xmx320m}"

@@ -1,0 +1,5 @@
+**
+!coordinator/build/libs/coordinator-*.jar
+!discovery/build/libs/discovery-*.jar
+!worker/build/libs/worker-*.jar
+**/*-plain.jar
