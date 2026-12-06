@@ -1,0 +1,63 @@
+pipeline {
+    agent any
+
+    options {
+        disableConcurrentBuilds()
+    }
+
+    environment {
+        IMAGE_VERSION = '0.0.1'
+        IMAGE_NAMESPACE = 'kuklev'
+        SERVICES = 'discovery coordinator worker'
+    }
+
+    stages {
+        stage('Build Applications') {
+            agent {
+                docker {
+                    image 'kuklev/builder:0.0.1'
+                    args '-v gradle-cache:/tmp/gradle-home'
+                    reuseNode true
+                }
+            }
+
+            steps {
+                sh 'bash ./gradlew clean :discovery:bootJar :coordinator:bootJar :worker:bootJar --no-daemon'
+            }
+        }
+
+        stage('Build Images') {
+            steps {
+                script {
+                    env.SERVICES.tokenize().each { service ->
+                        docker.build(
+                            "${IMAGE_NAMESPACE}/${service}:${IMAGE_VERSION}",
+                            "-f docker/${service}.Dockerfile ."
+                        )
+                    }
+                }
+            }
+        }
+
+        stage('Export Images') {
+            steps {
+                script {
+                    env.SERVICES.tokenize().each { service ->
+                        sh """
+                            docker save \
+                                -o ${service}/build/libs/${service}-${IMAGE_VERSION}.tar \
+                                ${IMAGE_NAMESPACE}/${service}:${IMAGE_VERSION}
+                        """
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            archiveArtifacts artifacts: '*/build/libs/*.jar,*/build/libs/*.tar',
+                             fingerprint: true
+        }
+    }
+}
