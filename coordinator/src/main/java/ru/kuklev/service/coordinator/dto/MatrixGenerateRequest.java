@@ -29,10 +29,4 @@ public record MatrixGenerateRequest(
     public boolean isValidRange() {
         return minNum == null || maxNum == null || minNum <= maxNum;
     }
-
-    @Schema(hidden = true)
-    @AssertTrue(message = "Матрица должна содержать не более 10 000 000 элементов")
-    public boolean isValidSize() {
-        return rows == null || columns == null || (long) rows * columns <= 10_000_000;
-    }
 }
