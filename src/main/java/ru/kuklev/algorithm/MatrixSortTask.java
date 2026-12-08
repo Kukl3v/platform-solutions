@@ -14,7 +14,7 @@ import org.slf4j.LoggerFactory;
 import java.io.Serial;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -30,24 +30,22 @@ public class MatrixSortTask extends ComputeTaskAdapter<int[][], int[][]> {
 
     @Override
     public Map<ComputeJob, ClusterNode> map(List<ClusterNode> subgrid, int[][] matrix) {
-        ClusterNode local = ignite.cluster().localNode();
-        List<ClusterNode> nodes = subgrid.stream()
-                .sorted(Comparator.comparing((ClusterNode node) -> !local.id().equals(node.id()))
-                        .thenComparingLong(ClusterNode::order))
-                .toList();
-        int blocks = Math.min(matrix.length, nodes.size());
+        String local = describe(ignite.cluster().localNode());
+        int blocks = Math.min(matrix.length, subgrid.size());
+        int blockSize = matrix.length / blocks;
+        int remainder = matrix.length % blocks;
         LOGGER.info("[{}] Разделение {} столбцов на {} блоков. Доступно узлов: {}",
-                describe(local), matrix.length, blocks, nodes.size());
+                local, matrix.length, blocks, subgrid.size());
 
-        Map<ComputeJob, ClusterNode> jobs = new LinkedHashMap<>();
+        Map<ComputeJob, ClusterNode> jobs = new HashMap<>();
         int offset = 0;
         for (int index = 0; index < blocks; index++) {
-            ClusterNode node = nodes.get(index);
-            int count = matrix.length / blocks + (index < matrix.length % blocks ? 1 : 0);
+            ClusterNode node = subgrid.get(index);
+            int count = blockSize + (index < remainder ? 1 : 0);
             int[][] block = Arrays.copyOfRange(matrix, offset, offset + count);
             jobs.put(new SortJob(index, block), node);
             LOGGER.info("[{}] Блок {} ({} столбцов) назначен узлу {}",
-                    describe(local), index + 1, count, describe(node));
+                    local, index + 1, count, describe(node));
             offset += count;
         }
         return jobs;
@@ -56,39 +54,36 @@ public class MatrixSortTask extends ComputeTaskAdapter<int[][], int[][]> {
     @Override
     public int[][] reduce(List<ComputeJobResult> results) {
         String local = describe(ignite.cluster().localNode());
-        int[][][] blocks = new int[results.size()][][];
+        LOGGER.info("[{}] Объединение {} отсортированных блоков", local, results.size());
+        int[][] merged = null;
         for (ComputeJobResult result : results) {
             SortJob job = result.getJob();
             int[][] block = result.getData();
-            blocks[job.index] = block;
             LOGGER.info("[{}] Получен блок {} от узла {} ({} столбцов)",
                     local, job.index + 1, describe(result.getNode()), block.length);
-        }
-
-        LOGGER.info("[{}] Объединение {} отсортированных блоков", local, blocks.length);
-        int[][] merged = blocks[0];
-        for (int index = 1; index < blocks.length; index++) {
-            merged = merge(merged, blocks[index]);
+            merged = merged == null ? block : merge(merged, block);
         }
         return merged;
     }
 
     private static int[][] merge(int[][] left, int[][] right) {
         int[][] merged = new int[left.length + right.length][];
-        int first = 0;
-        int second = 0;
-        while (first < left.length && second < right.length) {
-            int position = first + second;
-            if (NumberUtils.min(left[first]) <= NumberUtils.min(right[second])) {
-                merged[position] = left[first++];
+        int leftIndex = 0;
+        int rightIndex = 0;
+        int position = 0;
+        while (leftIndex < left.length && rightIndex < right.length) {
+            if (NumberUtils.min(left[leftIndex]) <= NumberUtils.min(right[rightIndex])) {
+                merged[position++] = left[leftIndex++];
             } else {
-                merged[position] = right[second++];
+                merged[position++] = right[rightIndex++];
             }
         }
-        int position = first + second;
-        int leftRemaining = left.length - first;
-        System.arraycopy(left, first, merged, position, leftRemaining);
-        System.arraycopy(right, second, merged, position + leftRemaining, right.length - second);
+        while (leftIndex < left.length) {
+            merged[position++] = left[leftIndex++];
+        }
+        while (rightIndex < right.length) {
+            merged[position++] = right[rightIndex++];
+        }
         return merged;
     }
 

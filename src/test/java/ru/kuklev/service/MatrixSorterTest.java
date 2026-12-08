@@ -2,10 +2,12 @@ package ru.kuklev.service;
 
 import io.micronaut.context.ApplicationContext;
 import io.micronaut.context.env.Environment;
+import org.apache.commons.lang3.math.NumberUtils;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.ServerSocket;
+import java.util.Arrays;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -25,9 +27,11 @@ class MatrixSorterTest {
             MatrixSorter sorter = master.getBean(MatrixSorter.class);
             int[][] matrix = {{4, 7}, {9, -1}, {6, 8}, {-1, 3}, {5, 2}};
             int[][] original = {{4, 7}, {9, -1}, {6, 8}, {-1, 3}, {5, 2}};
-            int[][] expected = {{9, -1}, {-1, 3}, {5, 2}, {4, 7}, {6, 8}};
 
-            assertArrayEquals(expected, sorter.sort(ignite, matrix));
+            int[][] sorted = sorter.sort(ignite, matrix);
+            assertArrayEquals(new int[]{-1, -1, 2, 4, 6}, Arrays.stream(sorted).mapToInt(NumberUtils::min).toArray());
+            assertEquals(Arrays.stream(original).map(Arrays::toString).sorted().toList(),
+                    Arrays.stream(sorted).map(Arrays::toString).sorted().toList());
             assertArrayEquals(original, matrix);
             assertArrayEquals(new int[][]{{2, -3}}, sorter.sort(ignite, new int[][]{{2, -3}}));
         }

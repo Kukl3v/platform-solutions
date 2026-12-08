@@ -29,6 +29,7 @@ class ApplicationTest {
             var command = Application.commandLine(context);
 
             assertEquals(2, command.execute("master", "--rows=0"));
+            assertEquals(2, command.execute("master", "--cols=0"));
             assertEquals(2, command.execute("master", "--min=10", "--max=2"));
         }
     }
