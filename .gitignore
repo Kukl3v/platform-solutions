@@ -5,6 +5,7 @@ build/
 target/
 out/
 .micronaut/
+/ignite/
 .idea
 *.iml
 *.ipr

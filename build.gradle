@@ -1,3 +1,5 @@
+import org.gradle.api.file.DuplicatesStrategy
+
 plugins {
     id("io.micronaut.application") version "4.6.2"
     id("com.gradleup.shadow") version "8.3.9"
@@ -19,36 +21,49 @@ repositories {
 
 dependencies {
     annotationProcessor("info.picocli:picocli-codegen")
-    annotationProcessor("io.micronaut.serde:micronaut-serde-processor")
-	
     implementation("info.picocli:picocli")
     implementation("io.micronaut.picocli:micronaut-picocli")
-    implementation("io.micronaut.serde:micronaut-serde-jackson")
-	
-	implementation("org.apache.ignite:ignite-core:2.18.0")
+    implementation("org.apache.ignite:ignite-core:2.18.0")
     implementation("org.apache.ignite:ignite-slf4j:2.18.0")
-	
-	implementation ("org.apache.commons:commons-lang3:3.22.0")
-	
-	implementation("org.slf4j:slf4j-api")
+    implementation("org.apache.commons:commons-lang3:3.22.0")
+    implementation("org.slf4j:slf4j-api")
     runtimeOnly("ch.qos.logback:logback-classic")
-	
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-
+// Apache Ignite 2.18.0, bin/include/jvmdefaults.sh (Java 17+).
+def igniteOpens = [
+    "java.base/jdk.internal.access",
+    "java.base/jdk.internal.misc",
+    "java.base/sun.nio.ch",
+    "java.base/sun.util.calendar",
+    "java.management/com.sun.jmx.mbeanserver",
+    "jdk.internal.jvmstat/sun.jvmstat.monitor",
+    "java.base/sun.reflect.generics.reflectiveObjects",
+    "jdk.management/com.sun.management.internal",
+    "java.base/java.io",
+    "java.base/java.nio",
+    "java.base/java.net",
+    "java.base/java.util",
+    "java.base/java.util.concurrent",
+    "java.base/java.util.concurrent.locks",
+    "java.base/java.util.concurrent.atomic",
+    "java.base/java.lang",
+    "java.base/java.lang.invoke",
+    "java.base/java.math",
+    "java.sql/java.sql",
+    "java.base/java.lang.reflect",
+    "java.base/java.time",
+    "java.base/java.text",
+    "java.management/sun.management",
+    "java.desktop/java.awt.font"
+]
+def igniteJvmArgs = igniteOpens.collect { "--add-opens=${it}=ALL-UNNAMED".toString() }
 
 application {
-    mainClass = "ru.kuklev.AppCommand"
+    mainClass = "ru.kuklev.Application"
+    applicationDefaultJvmArgs = igniteJvmArgs
 }
-
-
-
-
-
-
-
-
 
 micronaut {
     testRuntime("junit5")
@@ -58,14 +73,23 @@ micronaut {
     }
 }
 
-
-tasks.named("dockerfileNative") {
-    jdkVersion = "21"
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = "UTF-8"
 }
 
+tasks.test {
+    jvmArgs(igniteJvmArgs)
+}
 
-
-
-
-
-
+tasks.shadowJar {
+    archiveFileName = "app.jar"
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    filesMatching("META-INF/services/**") {
+        duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    }
+    mergeServiceFiles()
+    exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
+    manifest {
+        attributes("Add-Opens": igniteOpens.join(" "))
+    }
+}
